@@ -58,6 +58,8 @@ select{font:inherit;font-size:16px;padding:6px 8px;border-radius:8px;border:1px 
   <b>Live data key</b>
   <p>Live positions come from RailRadar. Get a free key at <a href="https://railradar.in/docs" target="_blank" rel="noopener">railradar.in</a> (free plan: 100 lookups a month) and paste it here. It stays on this phone only.</p>
   <form id="kf"><input id="key" type="password" autocomplete="off" placeholder="rr_live_…" aria-label="RailRadar API key"><button type="submit">Save</button></form>
+  <p style="margin-top:14px">Something looks wrong? Look up the train, then copy its raw data and send it to the developer.</p>
+  <button type="button" class="ghost" id="dbg" style="width:100%">Copy debug data</button>
 </div>
 
 <form id="f" autocomplete="off">
@@ -221,13 +223,24 @@ function stopTime(s,which){
 }
 const lat=s=>num(s.lat,s.latitude,s.coordinates?.lat,s.location?.lat,KNOWN[s.stationCode]?.[0]);
 const lng=s=>num(s.lng,s.lon,s.longitude,s.coordinates?.lng,s.location?.lng,KNOWN[s.stationCode]?.[1]);
-const dist=s=>num(s.distance,s.distanceKm,s.distanceFromOriginKm)??0;
+const CUM=new WeakMap();
+function cumOf(d){ // cumulative km for each stop; handles per-segment distances too
+  if(CUM.has(d))return CUM.get(d);
+  const r=d.route||[],raw=r.map(x=>num(x.distanceFromOriginKm,x.distance,x.distanceKm)??0),total=num(d.train?.distance);
+  const mono=raw.every((v,i)=>i===0||v>=raw[i-1]),ok=mono&&raw.length>1&&(!total||raw[raw.length-1]>=0.8*total);
+  let t=0;const c=ok?raw:raw.map(v=>(t+=v));
+  const m=new Map(r.map((x,i)=>[x,c[i]]));CUM.set(d,m);return m;
+}
+const dist=(s,d=data)=>cumOf(d).get(s)??0;
+const locIdx=d=>{const c=d.currentLocation,r=d.route||[];if(!c)return -1;let i=r.findIndex(x=>x.stationCode===c.stationCode);if(i<0&&c.sequence!=null)i=r.findIndex(x=>x.sequence===c.sequence);return i};
 const halts=d=>(d.route||[]).filter(s=>s.isHalt!==false);
 const notStarted=d=>!d.currentLocation||(/not.?start|upcoming|schedul|yet/i.test(d.status||'')&&!d.isLive);
-const here=d=>notStarted(d)?0:(num(d.currentLocation?.distanceFromOriginKm)??0);
+const here=d=>{if(notStarted(d))return 0;const c=d.currentLocation,i=locIdx(d),f=num(c.distanceFromLastStationKm);
+  if(i>=0&&f!=null)return dist(d.route[i],d)+f;return num(c.distanceFromOriginKm)??0};
 const delayOf=d=>notStarted(d)?0:(num(d.currentLocation?.delayMinutes,d.delayMinutes)??0);
 const atStn=(d,s)=>d.currentLocation?.stationCode===s.stationCode&&/at-station|arriv/i.test(d.currentLocation?.status||'');
-const passed=(d,s)=>!atStn(d,s)&&(!!s.actualDeparture||/depart|pass/i.test(s.status||'')||(!notStarted(d)&&here(d)>dist(s)+0.5));
+const passed=(d,s)=>{if(atStn(d,s))return false;if(s.actualDeparture)return true;if(notStarted(d))return false;
+  const li=locIdx(d),si=(d.route||[]).indexOf(s);if(li>=0&&si>=0)return si<=li;return here(d)>dist(s,d)+0.5};
 function target(d){
   const hs=halts(d).slice(1);
   if(stopCode){const s=hs.find(x=>x.stationCode===stopCode);if(s)return s}
@@ -252,11 +265,10 @@ function track(d,s,held){
     if(x.sig)return`<div class="stop sig" data-sig><i></i><span>Outer signal · waiting for a platform</span></div>`;
     const st=x.s,p=passed(d,st)||(hs.indexOf(st)===0&&!ns),t=st.actualDeparture?new Date(st.actualDeparture):eta(d,st);
     const cls=['stop',p?'past':'',st===s?'me':''].join(' ');
-    return`<div class="${cls}" data-code="${esc(st.stationCode)}" data-km="${dist(st)}"><i></i><span class="n">${esc(st.stationName||st.stationCode)}<small>${st===s?'Your station · ':''}${esc(st.stationCode)}${st.platform?` · PF ${esc(st.platform)}`:''}</small></span><span class="t">${t?fmt(t):''}<small>${p?'departed':st===s?'expected':''}</small></span></div>`;
+    return`<div class="${cls}" data-code="${esc(st.stationCode)}" data-km="${dist(st,d)}"><i></i><span class="n">${esc(st.stationName||st.stationCode)}<small>${st===s?'Your station · ':''}${esc(st.stationCode)}${st.platform?` · PF ${esc(st.platform)}`:''}</small></span><span class="t">${t?fmt(t):''}<small>${p?'departed':st===s?'expected':''}</small></span></div>`;
   };
   const loc=d.currentLocation||{};
-  const label=ns?'Not started':held?'Stopped':atStn(d,s)?'Arrived':`${Math.round(num(loc.speedKmh)??0)} km/h`;
-  $('trk').innerHTML=list.map(row).join('')+`<div class="train ${held?'hold':ns?'':'go'}" id="tr" style="color:${held?'var(--red)':'var(--ink)'}">${TRAIN}<span class="tag">${esc(label)}</span></div>`;
+  $('trk').innerHTML=list.map(row).join('')+`<div class="train ${held?'hold':ns?'':'go'}" id="tr" style="color:${held?'var(--red)':'var(--ink)'}">${TRAIN}</div>`;
   // place the train between the two stops it is between
   const rows=[...$('trk').querySelectorAll('.stop[data-km]')];
   const tr=$('tr'),c=r=>r.offsetTop+r.offsetHeight/2;
@@ -273,7 +285,7 @@ function render(){
   $('stSel').innerHTML=halts(d).slice(1).map(x=>`<option value="${esc(x.stationCode)}"${x===s?' selected':''}>${esc(x.stationName||x.stationCode)} (${esc(x.stationCode)})</option>`).join('');
   const name=d.trainName||d.train?.name||'',sn=s.stationName||s.stationCode,delay=delayOf(d);
   const official=eta(d,s);
-  const kmAway=Math.max(0,dist(s)-here(d)),speed=num(loc.speedKmh);
+  const kmAway=Math.max(0,dist(s,d)-here(d)),speed=num(loc.speedKmh);
   const at=atStn(d,s),gone=passed(d,s);
   const held=!ns&&!at&&!gone&&kmAway>0&&kmAway<6&&speed!=null&&speed<3;
   const hk=`pt-held-${cur}-${d.startDate}-${s.stationCode}`;
@@ -338,6 +350,14 @@ async function load(){
   finally{$('go').textContent='Go';$('rf').textContent='Refresh'}
 }
 $('rf').onclick=load;
+$('dbg').onclick=async()=>{
+  if(!data){$('dbg').textContent='Look up a train first';return}
+  const r=data.route||[],li=locIdx(data),keep=new Set();
+  r.forEach((x,i)=>{if((i>=li-3&&i<=li+8)||x.stationCode==='VSKP'||i<2||i>r.length-2)keep.add(x)});
+  const out={status:data.status,isLive:data.isLive,trackingMode:data.trackingMode,startDate:data.startDate,lastUpdatedAt:data.lastUpdatedAt,delayMinutes:data.delayMinutes,
+    trainDistance:data.train?.distance,previousHalt:data.previousHalt,nextHalt:data.nextHalt,currentLocation:data.currentLocation,routeLength:r.length,route:r.filter(x=>keep.has(x)).map(x=>{const y={...x};delete y.coachPosition;return y})};
+  try{await navigator.clipboard.writeText(JSON.stringify(out));$('dbg').textContent='Copied ✓ Paste it in the chat'}catch(e){$('dbg').textContent='Copy failed'}
+};
 $('f').addEventListener('submit',ev=>{
   ev.preventDefault();
   const v=$('no').value.replace(/\D/g,'');
