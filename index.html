@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Platform Time</title>
-<meta name="claude:search" content="A simple train pickup helper: type a train number and it tells you when to leave home so you reach the station as the train actually pulls into the platform, including the usual wait at the outer signal. It uses your location for travel time and lets you share the estimate on WhatsApp. One clean card with a big leave-at time on a yellow railway-board style panel.">
+<meta name="claude:search" content="A simple train pickup helper: type a train number and it shows the train's live position and tells you when to leave home so you reach the station as it actually pulls into the platform, including the usual wait at the outer signal. It uses your location to pick the station and travel time, and lets you share the estimate on WhatsApp.">
 <meta name="theme-color" content="#f5c400">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
@@ -18,7 +18,7 @@
    PICTURE: one big "leave at" time on a yellow board
    COLOUR and TYPE: white/near-black ground, board yellow, black ink; Archivo
    LAYOUT: single narrow column — input, result, share */
-:root{color-scheme:light dark;--bg:light-dark(#f7f6f1,#121210);--card:light-dark(#fff,#1d1d1a);--ink:light-dark(#141412,#f2f0e8);--mute:light-dark(#6b6a62,#a3a197);--line:light-dark(#e6e4da,#2f2e29);--y:#f5c400}
+:root{color-scheme:light dark;--bg:light-dark(#f7f6f1,#121210);--card:light-dark(#fff,#1d1d1a);--ink:light-dark(#141412,#f2f0e8);--mute:light-dark(#6b6a62,#a3a197);--line:light-dark(#e6e4da,#2f2e29);--y:#f5c400;--red:#d7261e}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif}
@@ -29,23 +29,43 @@ main{max-width:460px;margin:0 auto;padding:28px 16px 48px}
 <body>
 <main>
 <style>
+.top{display:flex;justify-content:space-between;align-items:start;gap:10px}
 h1{font-size:32px;font-weight:800;line-height:1.05;margin:0 0 4px}
 .sub{color:var(--mute);margin:0 0 22px}
+.gear{background:none;border:0;color:var(--mute);font-size:22px;min-height:44px;min-width:44px;cursor:pointer;padding:0}
 form{display:flex;gap:8px}
 input{flex:1;font:inherit;font-size:22px;font-weight:700;letter-spacing:.06em;padding:12px 14px;border-radius:12px;border:2px solid var(--line);background:var(--card);color:var(--ink);min-height:56px;width:100%}
 input:focus{outline:none;border-color:var(--ink)}
 button,.btn{font:inherit;font-weight:700;font-size:16px;min-height:56px;padding:0 20px;border-radius:12px;border:0;background:var(--ink);color:var(--bg);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px}
 button:focus-visible,.btn:focus-visible,select:focus-visible{outline:3px solid var(--y);outline-offset:2px}
 .loc{display:flex;align-items:center;gap:8px;margin:12px 2px 0;font-size:14px;color:var(--mute);flex-wrap:wrap}
-.loc select{font:inherit;font-size:16px;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);min-height:40px}
+select{font:inherit;font-size:16px;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);min-height:40px;max-width:100%}
+.msg{margin-top:18px;padding:14px 16px;border-radius:12px;background:var(--card);border:1px solid var(--line);display:none}
+.msg.on{display:block}.msg.err{border-color:var(--red)}
+.set{margin-top:16px;padding:16px;border-radius:12px;background:var(--card);border:1px solid var(--line);display:none}
+.set.on{display:block}
+.set input{font-size:16px;letter-spacing:0;font-weight:400;min-height:48px}
+.set p{font-size:14px;color:var(--mute);margin:8px 0 12px}
+.set a{color:inherit}
 </style>
-<h1>When should I leave?</h1>
-<p class="sub">Enter the train number. We'll tell you when to leave so you get there as it reaches the platform.</p>
+<div class="top">
+  <div><h1>When should I leave?</h1>
+  <p class="sub">Enter the train number. We'll track it live and tell you when to leave.</p></div>
+  <button class="gear" id="gear" type="button" aria-label="Settings" aria-expanded="false">⚙︎</button>
+</div>
+
+<div class="set" id="set">
+  <b>Live data key</b>
+  <p>Live positions come from RailRadar. Get a free key at <a href="https://railradar.in/docs" target="_blank" rel="noopener">railradar.in</a> (free plan: 100 lookups a month) and paste it here. It stays on this phone only.</p>
+  <form id="kf"><input id="key" type="password" autocomplete="off" placeholder="rr_live_…" aria-label="RailRadar API key"><button type="submit">Save</button></form>
+</div>
+
 <form id="f" autocomplete="off">
   <input id="no" inputmode="numeric" pattern="[0-9]*" maxlength="5" placeholder="Train no. e.g. 12728" aria-label="Train number">
-  <button type="submit">Go</button>
+  <button type="submit" id="go">Go</button>
 </form>
 <div class="loc" id="loc">📍 <span id="locT">Finding your location…</span></div>
+<div class="msg" id="msg" role="status"></div>
 
 <style>
 .res{margin-top:22px;display:none}
@@ -54,18 +74,22 @@ button:focus-visible,.btn:focus-visible,select:focus-visible{outline:3px solid v
 .board .k{font-weight:600;font-size:15px}
 .board .big{font-size:clamp(56px,17vw,76px);font-weight:800;line-height:1;margin:6px 0 8px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .board .cd{font-weight:800;font-size:18px}
+.live{display:flex;gap:10px;align-items:start;margin:14px 2px 0;font-weight:600}
+.dot{width:12px;height:12px;border-radius:50%;background:#1f8a4c;flex:none;margin-top:6px}
+.dot.hold{background:var(--red);animation:bl 1s steps(2) infinite}@keyframes bl{50%{opacity:.25}}
+.upd{font-size:13px;color:var(--mute);font-weight:400;display:block}
+.stn{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 2px 0;font-size:14px;color:var(--mute)}
 .rows{background:var(--card);border:1px solid var(--line);border-radius:14px;margin-top:12px}
 .r{display:flex;justify-content:space-between;gap:12px;padding:13px 16px;border-bottom:1px solid var(--line)}
 .r:last-child{border-bottom:0}
 .r span{color:var(--mute)}
 .r b{white-space:nowrap;font-variant-numeric:tabular-nums;text-align:right}
-.r b.red{color:#d7261e}
+.r b.red{color:var(--red)}
 .share{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:12px}
 .wa{background:#1f8a4c;color:#fff}
 .ghost{background:transparent;color:var(--ink);border:2px solid var(--ink)}
 details{margin-top:18px;font-size:14px;color:var(--mute)}
 summary{cursor:pointer;min-height:32px}
-.note{font-size:13px;color:var(--mute);margin-top:16px}
 </style>
 <section class="res" id="res" aria-live="polite">
   <div class="board">
@@ -73,89 +97,159 @@ summary{cursor:pointer;min-height:32px}
     <div class="big" id="lv"></div>
     <div class="cd" id="cd"></div>
   </div>
+  <div class="live"><span class="dot" id="dot"></span><span><span id="st"></span><span class="upd" id="upd"></span></span></div>
+  <div class="stn">Picking up at <select id="stSel" aria-label="Station"></select></div>
   <div class="rows">
     <div class="r"><span>Reaches platform</span><b id="pf"></b></div>
-    <div class="r"><span>Official app says</span><b id="of"></b></div>
-    <div class="r"><span>Wait at outer signal</span><b id="ho" class="red"></b></div>
+    <div class="r"><span>Official arrival (with delay)</span><b id="of"></b></div>
+    <div class="r"><span>Usual wait at outer signal</span><b id="ho" class="red"></b></div>
     <div class="r"><span>Your travel time</span><b id="tt"></b></div>
   </div>
   <div class="share">
     <a class="btn wa" id="wa" href="#" target="_blank" rel="noopener">Share on WhatsApp</a>
-    <button class="ghost" id="cp" type="button">Copy</button>
+    <button class="ghost" id="rf" type="button">Refresh</button>
   </div>
   <details><summary>How is this worked out?</summary>
-    <p>Most apps assume the train goes straight to the platform. At Visakhapatnam, trains often wait at the outer signal for a free platform, more in the evening. We add that usual wait to the official arrival time. Then we take away your travel time plus 5 minutes to park and walk.</p>
+    <p>The train's live position and delay come from RailRadar. Most apps assume the train goes straight to the platform, but trains often wait at the outer signal for a free platform, more in the evening. We add that usual wait, and if the train is already stopped just outside, we count down from when it stopped. Then we take away your travel time plus 5 minutes to park and walk.</p>
+    <p>The outer-signal wait is an estimate for now. It gets more accurate once we log real arrivals.</p>
   </details>
-  <p class="note">Demo: train positions and waits are sample numbers. The real version would use live train data. Updates every minute.</p>
 </section>
 </main>
 
 <script>
 {
 const $=id=>document.getElementById(id);
-const STN={lat:17.7216,lng:83.2895,name:'Visakhapatnam'};
+const PROXY='';   // optional: e.g. 'https://yourdomain.com/platform-time/api/live.php?no=' (hides the key, adds caching)
+const PARK=5,REFRESH=180000;
+const HOLD=[9,9,9,12,12,12,18,18,18,11,11,11,8,8,8,14,14,14,23,23,23,16,16,16]; // estimated outer wait by hour
 const AREAS=[['Dwaraka Nagar',8],['Seethammadhara',14],['MVP Colony',18],['Gajuwaka',28],['Madhurawada',32],['Rushikonda',35],['Pendurthi',38]];
-const NAMES={'12728':'Godavari Express','12806':'Janmabhoomi Express','20834':'Vande Bharat Express','12740':'Garib Rath Express','18520':'LTT Express'};
-const HOLD=[9,9,9,12,12,12,18,18,18,11,11,11,8,8,8,14,14,14,23,23,23,16,16,16];
-const PARK=5;
-let travel=null,cur=null,est=null,timer=0;
+const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+let me=null,manualTravel=null,data=null,cur=null,stopCode=ls.get('pt-stn'),timer=0;
+
 const fmt=d=>{let h=d.getHours(),m=d.getMinutes(),ap=h<12?'am':'pm';h=h%12||12;return h+':'+String(m).padStart(2,'0')+' '+ap};
 const add=(d,min)=>new Date(d.getTime()+min*60000);
-const hash=s=>[...s].reduce((a,c)=>(a*31+c.charCodeAt(0))%9973,7);
+const num=(...v)=>{for(const x of v){const n=parseFloat(x);if(Number.isFinite(n))return n}return null};
+function km(a,b,c,d){const R=6371,r=x=>x*Math.PI/180,dl=r(c-a),dg=r(d-b);const h=Math.sin(dl/2)**2+Math.cos(r(a))*Math.cos(r(c))*Math.sin(dg/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+function msg(t,err){const m=$('msg');m.textContent=t;m.className='msg on'+(err?' err':'');if(!t)m.className='msg'}
 
-function setManual(msg){
+/* ---------- location ---------- */
+function manual(text){
   $('loc').innerHTML='';
-  const t=document.createElement('span');t.textContent=msg+' Your area:';
+  const t=document.createElement('span');t.textContent=text+' Your area:';
   const s=document.createElement('select');s.setAttribute('aria-label','Your area');
   s.innerHTML=AREAS.map((a,i)=>`<option value="${i}">${a[0]}</option>`).join('');
-  let saved=null;try{saved=localStorage.getItem('pt-area')}catch(e){}
-  if(saved!=null&&AREAS[saved])s.value=saved;
-  const pick=()=>{travel=AREAS[s.value][1];try{localStorage.setItem('pt-area',s.value)}catch(e){};if(cur)show()};
+  const sv=ls.get('pt-area');if(sv!=null&&AREAS[sv])s.value=sv;
+  const pick=()=>{manualTravel=AREAS[s.value][1];ls.set('pt-area',s.value);if(data)render()};
   s.onchange=pick;$('loc').append('📍 ',t,s);pick();
 }
-function km(a,b,c,d){const R=6371,r=x=>x*Math.PI/180,dl=r(c-a),dg=r(d-b);const h=Math.sin(dl/2)**2+Math.cos(r(a))*Math.cos(r(c))*Math.sin(dg/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
-try{
-  navigator.geolocation.getCurrentPosition(p=>{
-    const d=km(p.coords.latitude,p.coords.longitude,STN.lat,STN.lng)*1.35;
-    travel=Math.max(4,Math.round(d/22*60));
-    $('locT').textContent=`${d.toFixed(1)} km from ${STN.name} station · about ${travel} min drive`;
-    if(cur)show();
-  },()=>setManual("Couldn't get your location."),{timeout:6000,maximumAge:300000});
-}catch(e){setManual("Couldn't get your location.")}
-setTimeout(()=>{if(travel==null)setManual("Couldn't get your location.")},7000);
+try{navigator.geolocation.getCurrentPosition(p=>{me={lat:p.coords.latitude,lng:p.coords.longitude};$('locT').textContent='Location found';if(data)render()},()=>manual("Couldn't get your location."),{timeout:8000,maximumAge:300000})}catch(e){manual("Couldn't get your location.")}
+setTimeout(()=>{if(!me&&manualTravel==null)manual("Couldn't get your location.")},9000);
 
-function estimate(no){
-  const now=new Date(),h=hash(no);
-  const off=10+h%31;                       // official app: minutes until arrival
-  const ofT=add(now,off);
-  const hold=HOLD[ofT.getHours()]+(h%5);   // usual outer-signal wait for that hour
-  return{now,ofT,hold,pfT:add(ofT,hold)};
+/* ---------- settings ---------- */
+$('key').value=ls.get('pt-key')||'';
+const openSet=o=>{$('set').classList.toggle('on',o);$('gear').setAttribute('aria-expanded',o)};
+$('gear').onclick=()=>openSet(!$('set').classList.contains('on'));
+$('kf').addEventListener('submit',e=>{e.preventDefault();ls.set('pt-key',$('key').value.trim());openSet(false);msg('Key saved.');if(cur)load()});
+if(!PROXY&&!ls.get('pt-key'))openSet(true);
+
+/* ---------- live data ---------- */
+async function fetchLive(no){
+  const key=ls.get('pt-key');
+  if(!PROXY&&!key){openSet(true);throw new Error('Add your RailRadar key first (⚙︎ at the top).')}
+  const url=PROXY?PROXY+encodeURIComponent(no):`https://api.railradar.in/v1/trains/${encodeURIComponent(no)}/live?includeCoordinates=true`;
+  let r;
+  try{r=await fetch(url,PROXY?{}:{headers:{Authorization:'Bearer '+key}})}
+  catch(e){throw new Error("Couldn't reach the live data service. Check your internet. If it keeps failing, the browser may be blocked from calling it directly, and the PROXY option is needed.")}
+  let j=null;try{j=await r.json()}catch(e){}
+  if(r.status===401||r.status===403)throw new Error('The RailRadar key was rejected. Check it in ⚙︎.');
+  if(r.status===429)throw new Error('Monthly lookup limit reached on your RailRadar plan.');
+  if(r.status===404)throw new Error(`No running train found for ${no} today.`);
+  if(!r.ok||!j||j.success===false)throw new Error((j&&(j.error?.message||j.message))||`Live data error (${r.status}).`);
+  return j.data||j;
 }
-function show(){
-  const e={...est,now:new Date()},tv=travel??20,lv=add(e.pfT,-(tv+PARK)),left=Math.round((lv-e.now)/60000);
-  const name=NAMES[cur]?` ${NAMES[cur]}`:'';
-  $('tn').textContent=`${cur}${name} · leave home at`;
-  $('lv').textContent=fmt(lv);
-  $('cd').textContent=left>1?`in ${left} minutes`:left>=-1?'Leave now':`Leave now, you're ${-left} min behind`;
-  $('pf').textContent='~'+fmt(e.pfT);
-  $('of').textContent=fmt(e.ofT);
-  $('ho').textContent=`+${e.hold} min`;
+function stopTime(s,start,which){
+  const t=s[which==='arr'?'scheduledArrival':'scheduledDeparture'];if(t==null||t==='')return null;
+  if(typeof t==='string'&&t.includes('T'))return new Date(t);
+  const day=num(s[which==='arr'?'arrivalDay':'departureDay'])||1;
+  const [y,m,d]=(start||'').split('-').map(Number);const base=y?new Date(y,m-1,d):new Date();base.setHours(0,0,0,0);
+  let mins;if(typeof t==='number')mins=t;else{const p=String(t).split(':').map(Number);mins=p[0]*60+(p[1]||0)}
+  return add(base,(day-1)*1440+mins);
+}
+const lat=s=>num(s.lat,s.latitude,s.coordinates?.lat,s.location?.lat),lng=s=>num(s.lng,s.lon,s.longitude,s.coordinates?.lng,s.location?.lng);
+const dist=s=>num(s.distance,s.distanceKm,s.distanceFromOriginKm);
+function upcoming(){
+  const loc=data.currentLocation||{},here=num(loc.distanceFromOriginKm)??0;
+  return (data.route||[]).filter((s,i)=>i>0&&s.isHalt!==false&&(dist(s)==null||dist(s)>=here-0.5)&&!s.actualDeparture);
+}
+function chooseStop(list){
+  if(stopCode){const s=list.find(x=>x.stationCode===stopCode);if(s)return s}
+  if(me){let best=null,bd=1e9;for(const s of list){const a=lat(s),b=lng(s);if(a==null||b==null)continue;const d=km(me.lat,me.lng,a,b);if(d<bd){bd=d;best=s}}if(best&&bd<60)return best}
+  return list.find(s=>s.stationCode==='VSKP')||list[list.length-1];
+}
+
+/* ---------- render ---------- */
+function render(){
+  const list=upcoming();
+  if(!list.length){$('res').classList.remove('on');msg(`${cur} has already passed all its stops today.`);return}
+  const s=chooseStop(list),loc=data.currentLocation||{},now=new Date();
+  $('stSel').innerHTML=list.map(x=>`<option value="${x.stationCode}"${x===s?' selected':''}>${(x.stationName||x.stationCode).replace(/</g,'')} (${x.stationCode})</option>`).join('');
+  const sched=stopTime(s,data.startDate,'arr')||stopTime(s,data.startDate,'dep');
+  const delay=num(s.delayArrival,s.delayMinutes,loc.delayMinutes,data.delayMinutes)??0;
+  const official=sched?add(sched,delay):null;
+  const kmAway=Math.max(0,(dist(s)??0)-(num(loc.distanceFromOriginKm)??0));
+  const speed=num(loc.speedKmh);
+  const atStop=loc.stationCode===s.stationCode&&/at|arriv/i.test(loc.status||'');
+  const held=!atStop&&kmAway>0&&kmAway<6&&speed!=null&&speed<3;
+  const hk=`pt-held-${cur}-${data.startDate}-${s.stationCode}`;
+  if(held&&!ls.get(hk))ls.set(hk,String(Date.now()));
+  const heldFor=held?Math.round((Date.now()-Number(ls.get(hk)))/60000):0;
+  const usual=official?HOLD[official.getHours()]:12;
+  let platform,holdLeft;
+  if(atStop){platform=now;holdLeft=0}
+  else if(held){holdLeft=Math.max(3,usual-heldFor);platform=add(now,holdLeft+Math.max(2,kmAway/20*60))}
+  else{holdLeft=usual;platform=add(official||now,usual)}
+  const tv=me&&lat(s)!=null?Math.max(4,Math.round(km(me.lat,me.lng,lat(s),lng(s))*1.35/22*60)):(manualTravel??20);
+  const lv=add(platform,-(tv+PARK)),left=Math.round((lv-now)/60000);
+  const name=data.trainName||data.train?.name||'',sn=s.stationName||s.stationCode;
+  $('tn').textContent=`${cur} ${name}`.trim()+' · leave home at';
+  $('lv').textContent=atStop?'Now':fmt(lv);
+  $('cd').textContent=atStop?'Train is at the platform':left>1?`in ${left} minutes`:left>=-1?'Leave now':`Leave now, you're ${-left} min behind`;
+  $('dot').className='dot'+(held?' hold':'');
+  const near=loc.stationName||loc.stationCode||'its route';
+  $('st').textContent=atStop?`At ${sn} now`:held?`Stopped ${kmAway.toFixed(1)} km outside ${sn}, likely at the outer signal (${heldFor} min so far)`:
+    `Near ${near} · ${Math.round(kmAway)} km to ${sn}${speed!=null?` · ${Math.round(speed)} km/h`:''}`;
+  const lu=data.lastUpdatedAt?new Date(data.lastUpdatedAt):null;
+  $('upd').textContent=lu&&!isNaN(lu)?`Live data from ${Math.max(0,Math.round((now-lu)/60000))} min ago`:'Live data';
+  $('pf').textContent='~'+fmt(platform);
+  $('of').textContent=official?`${fmt(official)}${delay>0?` (${delay} min late)`:''}`:'—';
+  $('ho').textContent=atStop?'—':held?`${holdLeft} min left`:`+${usual} min`;
   $('tt').textContent=`${tv} min + ${PARK} min park`;
-  const msg=`Train ${cur}${name} should reach ${STN.name} platform around ${fmt(e.pfT)}. The official app says ${fmt(e.ofT)} but it usually waits about ${e.hold} min at the outer signal. Leaving home at ${fmt(lv)}.`;
-  $('wa').href='https://wa.me/?text='+encodeURIComponent(msg);
-  $('cp').onclick=async()=>{try{await navigator.clipboard.writeText(msg);$('cp').textContent='Copied ✓'}catch(err){$('cp').textContent='Copy failed'}setTimeout(()=>$('cp').textContent='Copy',1800)};
+  const text=`Train ${cur}${name?' '+name:''} should reach ${sn} platform around ${fmt(platform)}${official?` (official ETA ${fmt(official)})`:''}. Leaving home at ${fmt(lv)}.`;
+  $('wa').href='https://wa.me/?text='+encodeURIComponent(text);
   $('res').classList.add('on');
 }
+$('stSel').onchange=()=>{stopCode=$('stSel').value;ls.set('pt-stn',stopCode);render()};
+
+async function load(){
+  if(!cur)return;
+  $('go').textContent='…';$('rf').textContent='Refreshing…';
+  try{data=await fetchLive(cur);msg('');render()}
+  catch(e){msg(e.message,true);if(!data)$('res').classList.remove('on')}
+  finally{$('go').textContent='Go';$('rf').textContent='Refresh'}
+}
+$('rf').onclick=load;
 $('f').addEventListener('submit',ev=>{
   ev.preventDefault();
   const v=$('no').value.replace(/\D/g,'');
-  if(v.length!==5){$('no').focus();$('no').style.borderColor='#d7261e';return}
-  $('no').style.borderColor='';cur=v;est=estimate(v);
-  try{localStorage.setItem('pt-no',v)}catch(e){}
-  show();clearInterval(timer);timer=setInterval(show,60000);
+  if(v.length!==5){$('no').focus();$('no').style.borderColor='var(--red)';return}
+  $('no').style.borderColor='';
+  if(v!==cur){data=null;stopCode=null;ls.set('pt-stn','')}
+  cur=v;ls.set('pt-no',v);load();
+  clearInterval(timer);timer=setInterval(()=>{if(document.visibilityState==='visible')load()},REFRESH);
 });
-try{const s=localStorage.getItem('pt-no');if(s)$('no').value=s}catch(e){}
-if('serviceWorker' in navigator&&location.protocol==='https:'&&!/claude/.test(location.hostname)){navigator.serviceWorker.register('sw.js').catch(()=>{})}
+setInterval(()=>{if(data)render()},30000);
+const sv=ls.get('pt-no');if(sv)$('no').value=sv;
+if('serviceWorker' in navigator&&location.protocol==='https:'&&!/claude/.test(location.hostname))navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 </script>
 </body>
