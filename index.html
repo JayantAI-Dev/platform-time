@@ -124,7 +124,7 @@ const PARK=5,REFRESH=180000;
 const HOLD=[9,9,9,12,12,12,18,18,18,11,11,11,8,8,8,14,14,14,23,23,23,16,16,16]; // estimated outer wait by hour
 const AREAS=[['Dwaraka Nagar',8],['Seethammadhara',14],['MVP Colony',18],['Gajuwaka',28],['Madhurawada',32],['Rushikonda',35],['Pendurthi',38]];
 const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
-let me=null,manualTravel=null,data=null,cur=null,stopCode=ls.get('pt-stn'),timer=0;
+let quota=null,me=null,manualTravel=null,data=null,cur=null,stopCode=ls.get('pt-stn'),timer=0;
 
 const fmt=d=>{let h=d.getHours(),m=d.getMinutes(),ap=h<12?'am':'pm';h=h%12||12;return h+':'+String(m).padStart(2,'0')+' '+ap};
 const add=(d,min)=>new Date(d.getTime()+min*60000);
@@ -159,10 +159,11 @@ async function fetchLive(no){
   const url=PROXY?PROXY+encodeURIComponent(no):`https://api.railradar.in/v1/trains/${encodeURIComponent(no)}/live?includeCoordinates=true`;
   let r;
   try{r=await fetch(url,PROXY?{}:{headers:{Authorization:'Bearer '+key}})}
-  catch(e){throw new Error("Couldn't reach the live data service. Check your internet. If it keeps failing, the browser may be blocked from calling it directly, and the PROXY option is needed.")}
+  catch(e){throw new Error("Couldn't reach the live data service. Check your internet and try again.")}
   let j=null;try{j=await r.json()}catch(e){}
+  const q=r.headers.get('X-RateLimit-Remaining-Month');quota=q!=null?Number(q):quota;
   if(r.status===401||r.status===403)throw new Error('The RailRadar key was rejected. Check it in ⚙︎.');
-  if(r.status===429)throw new Error('Monthly lookup limit reached on your RailRadar plan.');
+  if(r.status===429)throw new Error(quota===0?'Monthly lookup limit reached on your RailRadar plan.':'Too many lookups in a minute. Wait a moment and tap Refresh.');
   if(r.status===404)throw new Error(`No running train found for ${no} today.`);
   if(!r.ok||!j||j.success===false)throw new Error((j&&(j.error?.message||j.message))||`Live data error (${r.status}).`);
   return j.data||j;
@@ -175,11 +176,12 @@ function stopTime(s,start,which){
   let mins;if(typeof t==='number')mins=t;else{const p=String(t).split(':').map(Number);mins=p[0]*60+(p[1]||0)}
   return add(base,(day-1)*1440+mins);
 }
-const lat=s=>num(s.lat,s.latitude,s.coordinates?.lat,s.location?.lat),lng=s=>num(s.lng,s.lon,s.longitude,s.coordinates?.lng,s.location?.lng);
+const KNOWN={VSKP:[17.7216,83.2895],DVD:[17.7003,83.1525],SCM:[17.7665,83.2496],MVP:[17.7383,83.3285],KTV:[17.8226,83.2140]};
+const lat=s=>num(s.lat,KNOWN[s.stationCode]?.[0],s.latitude,s.coordinates?.lat,s.location?.lat),lng=s=>num(s.lng,KNOWN[s.stationCode]?.[1],s.lon,s.longitude,s.coordinates?.lng,s.location?.lng);
 const dist=s=>num(s.distance,s.distanceKm,s.distanceFromOriginKm);
 function upcoming(){
   const loc=data.currentLocation||{},here=num(loc.distanceFromOriginKm)??0;
-  return (data.route||[]).filter((s,i)=>i>0&&s.isHalt!==false&&(dist(s)==null||dist(s)>=here-0.5)&&!s.actualDeparture);
+  return (data.route||[]).filter((s,i)=>i>0&&s.isHalt!==false&&(dist(s)==null||dist(s)>=here-0.5)&&!s.actualDeparture&&!/depart|arriv|pass/i.test(s.status||''));
 }
 function chooseStop(list){
   if(stopCode){const s=list.find(x=>x.stationCode===stopCode);if(s)return s}
@@ -194,11 +196,11 @@ function render(){
   const s=chooseStop(list),loc=data.currentLocation||{},now=new Date();
   $('stSel').innerHTML=list.map(x=>`<option value="${x.stationCode}"${x===s?' selected':''}>${(x.stationName||x.stationCode).replace(/</g,'')} (${x.stationCode})</option>`).join('');
   const sched=stopTime(s,data.startDate,'arr')||stopTime(s,data.startDate,'dep');
-  const delay=num(s.delayArrival,s.delayMinutes,loc.delayMinutes,data.delayMinutes)??0;
+  const delay=num(loc.delayMinutes,data.delayMinutes)??0;
   const official=sched?add(sched,delay):null;
   const kmAway=Math.max(0,(dist(s)??0)-(num(loc.distanceFromOriginKm)??0));
   const speed=num(loc.speedKmh);
-  const atStop=loc.stationCode===s.stationCode&&/at|arriv/i.test(loc.status||'');
+  const atStop=loc.stationCode===s.stationCode&&/at-station|arriv/i.test(loc.status||'');
   const held=!atStop&&kmAway>0&&kmAway<6&&speed!=null&&speed<3;
   const hk=`pt-held-${cur}-${data.startDate}-${s.stationCode}`;
   if(held&&!ls.get(hk))ls.set(hk,String(Date.now()));
@@ -220,6 +222,7 @@ function render(){
     `Near ${near} · ${Math.round(kmAway)} km to ${sn}${speed!=null?` · ${Math.round(speed)} km/h`:''}`;
   const lu=data.lastUpdatedAt?new Date(data.lastUpdatedAt):null;
   $('upd').textContent=lu&&!isNaN(lu)?`Live data from ${Math.max(0,Math.round((now-lu)/60000))} min ago`:'Live data';
+  if(quota!=null)$('upd').textContent+=` · ${quota} lookups left this month`;
   $('pf').textContent='~'+fmt(platform);
   $('of').textContent=official?`${fmt(official)}${delay>0?` (${delay} min late)`:''}`:'—';
   $('ho').textContent=atStop?'—':held?`${holdLeft} min left`:`+${usual} min`;

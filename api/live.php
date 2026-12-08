@@ -2,7 +2,7 @@
 // Optional proxy for Platform Time. Host on any PHP server (e.g. Hostinger),
 // put your key below, then set PROXY in index.html to this file's URL + '?no='.
 // Keeps the key off the phone and caches each train for 2 minutes to save quota.
-$KEY = 'PASTE_RAILRADAR_KEY_HERE';
+$KEY = getenv('RAILRADAR_KEY') ?: 'PASTE_RAILRADAR_KEY_HERE'; // prefer an environment variable
 header('Access-Control-Allow-Origin: *');
 header('Content-Type: application/json');
 $no = preg_replace('/\D/', '', $_GET['no'] ?? '');
