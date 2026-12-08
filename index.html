@@ -61,9 +61,15 @@ select{font:inherit;font-size:16px;padding:6px 8px;border-radius:8px;border:1px 
 </div>
 
 <form id="f" autocomplete="off">
-  <input id="no" inputmode="numeric" pattern="[0-9]*" maxlength="5" placeholder="Train no. e.g. 12728" aria-label="Train number">
+  <input id="no" inputmode="numeric" pattern="[0-9]*" maxlength="5" placeholder="Train no. e.g. 12774" aria-label="Train number">
   <button type="submit" id="go">Go</button>
 </form>
+<style>
+.dates{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:12px 2px 0;font-size:14px;color:var(--mute)}
+.chip{min-height:40px;padding:0 12px;border-radius:999px;font-size:14px;font-weight:600;background:var(--card);color:var(--ink);border:1px solid var(--line)}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+</style>
+<div class="dates" role="group" aria-label="Journey start date"><span>Train started on</span><span id="chips"></span></div>
 <div class="loc" id="loc">📍 <span id="locT">Finding your location…</span></div>
 <div class="msg" id="msg" role="status"></div>
 
@@ -72,13 +78,35 @@ select{font:inherit;font-size:16px;padding:6px 8px;border-radius:8px;border:1px 
 .res.on{display:block}
 .board{background:var(--y);color:#141412;border-radius:18px;padding:22px 22px 20px;border-bottom:6px solid #141412}
 .board .k{font-weight:600;font-size:15px}
-.board .big{font-size:clamp(56px,17vw,76px);font-weight:800;line-height:1;margin:6px 0 8px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.board .big{font-size:clamp(52px,16vw,76px);font-weight:800;line-height:1;margin:6px 0 8px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .board .cd{font-weight:800;font-size:18px}
+.board button{margin-top:12px;min-height:48px;background:#141412;color:#f5c400}
 .live{display:flex;gap:10px;align-items:start;margin:14px 2px 0;font-weight:600}
 .dot{width:12px;height:12px;border-radius:50%;background:#1f8a4c;flex:none;margin-top:6px}
 .dot.hold{background:var(--red);animation:bl 1s steps(2) infinite}@keyframes bl{50%{opacity:.25}}
 .upd{font-size:13px;color:var(--mute);font-weight:400;display:block}
-.stn{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 2px 0;font-size:14px;color:var(--mute)}
+
+/* track */
+.trk{position:relative;margin-top:14px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:10px 14px 10px 0;overflow:hidden}
+.trk::before{content:"";position:absolute;left:28px;top:22px;bottom:22px;width:14px;background:repeating-linear-gradient(to bottom,var(--mute) 0 3px,transparent 3px 11px);opacity:.45}
+.trk::after{content:"";position:absolute;left:30px;top:22px;bottom:22px;width:10px;border-inline:2px solid var(--ink)}
+.stop{position:relative;display:grid;grid-template-columns:70px minmax(0,1fr) auto;align-items:center;min-height:58px;gap:8px}
+.stop i{justify-self:center;width:18px;height:18px;border-radius:50%;background:var(--card);border:3px solid var(--ink);position:relative;z-index:1}
+.stop .n{font-weight:700;line-height:1.2}.stop .n small{display:block;font-weight:400;font-size:13px;color:var(--mute)}
+.stop .t{font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums;text-align:right;font-size:15px}
+.stop .t small{display:block;font-weight:400;font-size:12px;color:var(--mute)}
+.stop.past{opacity:.55}.stop.past i{background:var(--ink)}
+.stop.me .n{font-size:18px}.stop.me i{width:26px;height:26px;background:var(--y);border-color:#141412}
+.stop.me::before{content:"";position:absolute;inset:4px 0 4px 56px;background:color-mix(in srgb,var(--y) 22%,transparent);border-radius:12px}
+.stop.more{min-height:34px;color:var(--mute);font-size:13px}.stop.more i{width:8px;height:8px;border-width:2px}
+.stop.sig{min-height:36px;font-size:13px;color:var(--red);font-weight:700}.stop.sig i{border-radius:3px;background:var(--red);border-color:var(--red);width:12px;height:12px}
+.train{position:absolute;left:21px;width:28px;height:44px;margin-top:-22px;z-index:2;transition:top 1.4s cubic-bezier(.3,.7,.3,1)}
+.train svg{width:100%;height:100%;display:block}
+.train.go svg{animation:chug .5s ease-in-out infinite alternate}@keyframes chug{to{transform:translateY(2px)}}
+.train .tag{position:absolute;left:36px;top:50%;transform:translateY(-50%);white-space:nowrap;font-size:12px;font-weight:700;background:var(--ink);color:var(--bg);padding:3px 8px;border-radius:999px}
+.train.hold .tag{background:var(--red);color:#fff}
+
+.stn{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:14px 2px 0;font-size:14px;color:var(--mute)}
 .rows{background:var(--card);border:1px solid var(--line);border-radius:14px;margin-top:12px}
 .r{display:flex;justify-content:space-between;gap:12px;padding:13px 16px;border-bottom:1px solid var(--line)}
 .r:last-child{border-bottom:0}
@@ -96,10 +124,12 @@ summary{cursor:pointer;min-height:32px}
     <div class="k" id="tn"></div>
     <div class="big" id="lv"></div>
     <div class="cd" id="cd"></div>
+    <button type="button" id="nextRun" hidden>Check the next run</button>
   </div>
   <div class="live"><span class="dot" id="dot"></span><span><span id="st"></span><span class="upd" id="upd"></span></span></div>
+  <div class="trk" id="trk"></div>
   <div class="stn">Picking up at <select id="stSel" aria-label="Station"></select></div>
-  <div class="rows">
+  <div class="rows" id="rows">
     <div class="r"><span>Reaches platform</span><b id="pf"></b></div>
     <div class="r"><span>Official arrival (with delay)</span><b id="of"></b></div>
     <div class="r"><span>Usual wait at outer signal</span><b id="ho" class="red"></b></div>
@@ -111,7 +141,7 @@ summary{cursor:pointer;min-height:32px}
   </div>
   <details><summary>How is this worked out?</summary>
     <p>The train's live position and delay come from RailRadar. Most apps assume the train goes straight to the platform, but trains often wait at the outer signal for a free platform, more in the evening. We add that usual wait, and if the train is already stopped just outside, we count down from when it stopped. Then we take away your travel time plus 5 minutes to park and walk.</p>
-    <p>The outer-signal wait is an estimate for now. It gets more accurate once we log real arrivals.</p>
+    <p>"Train started on" is the day it left its first station. Leave it on Auto: if the current run has already passed your station, the app checks the next day's run.</p>
   </details>
 </section>
 </main>
@@ -120,17 +150,29 @@ summary{cursor:pointer;min-height:32px}
 {
 const $=id=>document.getElementById(id);
 const PROXY='';   // optional: e.g. 'https://yourdomain.com/platform-time/api/live.php?no=' (hides the key, adds caching)
-const PARK=5,REFRESH=180000;
+const PARK=5,REFRESH=180000,NEAR_KM=80;
 const HOLD=[9,9,9,12,12,12,18,18,18,11,11,11,8,8,8,14,14,14,23,23,23,16,16,16]; // estimated outer wait by hour
 const AREAS=[['Dwaraka Nagar',8],['Seethammadhara',14],['MVP Colony',18],['Gajuwaka',28],['Madhurawada',32],['Rushikonda',35],['Pendurthi',38]];
+const KNOWN={VSKP:[17.7216,83.2895],DVD:[17.7003,83.1525],SCM:[17.7665,83.2496],MVP:[17.7383,83.3285],KTV:[17.8226,83.2140]};
 const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
-let quota=null,me=null,manualTravel=null,data=null,cur=null,stopCode=ls.get('pt-stn'),timer=0;
+let quota=null,me=null,manualTravel=null,data=null,cur=null,stopCode=null,timer=0,dateSel='auto',lastTop=null;
 
 const fmt=d=>{let h=d.getHours(),m=d.getMinutes(),ap=h<12?'am':'pm';h=h%12||12;return h+':'+String(m).padStart(2,'0')+' '+ap};
+const ymd=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const dayName=str=>{const [y,m,d]=str.split('-').map(Number);const t=new Date(y,m-1,d),n=new Date();n.setHours(0,0,0,0);const diff=Math.round((t-n)/864e5);return diff===0?'today':diff===-1?'yesterday':diff===1?'tomorrow':t.toLocaleDateString('en-IN',{day:'numeric',month:'short'})};
 const add=(d,min)=>new Date(d.getTime()+min*60000);
 const num=(...v)=>{for(const x of v){const n=parseFloat(x);if(Number.isFinite(n))return n}return null};
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function km(a,b,c,d){const R=6371,r=x=>x*Math.PI/180,dl=r(c-a),dg=r(d-b);const h=Math.sin(dl/2)**2+Math.cos(r(a))*Math.cos(r(c))*Math.sin(dg/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
 function msg(t,err){const m=$('msg');m.textContent=t;m.className='msg on'+(err?' err':'');if(!t)m.className='msg'}
+
+/* ---------- date chips ---------- */
+function chips(){
+  const t=new Date(),opts=[['auto','Auto'],[ymd(add(t,-2880)),'2 days ago'],[ymd(add(t,-1440)),'Yesterday'],[ymd(t),'Today']];
+  $('chips').innerHTML=opts.map(o=>`<button type="button" class="chip" data-d="${o[0]}" aria-pressed="${o[0]===dateSel}">${o[1]}</button>`).join(' ');
+}
+$('chips').onclick=e=>{const b=e.target.closest('[data-d]');if(!b)return;dateSel=b.dataset.d;chips();if(cur)load()};
+chips();
 
 /* ---------- location ---------- */
 function manual(text){
@@ -153,91 +195,146 @@ $('kf').addEventListener('submit',e=>{e.preventDefault();ls.set('pt-key',$('key'
 if(!PROXY&&!ls.get('pt-key'))openSet(true);
 
 /* ---------- live data ---------- */
-async function fetchLive(no){
+async function fetchLive(no,date){
   const key=ls.get('pt-key');
   if(!PROXY&&!key){openSet(true);throw new Error('Add your RailRadar key first (⚙︎ at the top).')}
-  const url=PROXY?PROXY+encodeURIComponent(no):`https://api.railradar.in/v1/trains/${encodeURIComponent(no)}/live?includeCoordinates=true`;
+  const q=`includeCoordinates=true${date?`&date=${date}`:''}`;
+  const url=PROXY?`${PROXY}${encodeURIComponent(no)}&${q}`:`https://api.railradar.in/v1/trains/${encodeURIComponent(no)}/live?${q}`;
   let r;
   try{r=await fetch(url,PROXY?{}:{headers:{Authorization:'Bearer '+key}})}
   catch(e){throw new Error("Couldn't reach the live data service. Check your internet and try again.")}
   let j=null;try{j=await r.json()}catch(e){}
-  const q=r.headers.get('X-RateLimit-Remaining-Month');quota=q!=null?Number(q):quota;
+  const qh=r.headers.get('X-RateLimit-Remaining-Month');if(qh!=null)quota=Number(qh);
   if(r.status===401||r.status===403)throw new Error('The RailRadar key was rejected. Check it in ⚙︎.');
   if(r.status===429)throw new Error(quota===0?'Monthly lookup limit reached on your RailRadar plan.':'Too many lookups in a minute. Wait a moment and tap Refresh.');
-  if(r.status===404)throw new Error(`No running train found for ${no} today.`);
+  if(r.status===404)throw new Error(`No run of ${no} found${date?` starting ${dayName(date)}`:''}.`);
   if(!r.ok||!j||j.success===false)throw new Error((j&&(j.error?.message||j.message))||`Live data error (${r.status}).`);
   return j.data||j;
 }
-function stopTime(s,start,which){
+function stopTime(s,which){
   const t=s[which==='arr'?'scheduledArrival':'scheduledDeparture'];if(t==null||t==='')return null;
   if(typeof t==='string'&&t.includes('T'))return new Date(t);
   const day=num(s[which==='arr'?'arrivalDay':'departureDay'])||1;
-  const [y,m,d]=(start||'').split('-').map(Number);const base=y?new Date(y,m-1,d):new Date();base.setHours(0,0,0,0);
+  const [y,m,d]=(data.startDate||'').split('-').map(Number);const base=y?new Date(y,m-1,d):new Date();base.setHours(0,0,0,0);
   let mins;if(typeof t==='number')mins=t;else{const p=String(t).split(':').map(Number);mins=p[0]*60+(p[1]||0)}
   return add(base,(day-1)*1440+mins);
 }
-const KNOWN={VSKP:[17.7216,83.2895],DVD:[17.7003,83.1525],SCM:[17.7665,83.2496],MVP:[17.7383,83.3285],KTV:[17.8226,83.2140]};
-const lat=s=>num(s.lat,KNOWN[s.stationCode]?.[0],s.latitude,s.coordinates?.lat,s.location?.lat),lng=s=>num(s.lng,KNOWN[s.stationCode]?.[1],s.lon,s.longitude,s.coordinates?.lng,s.location?.lng);
-const dist=s=>num(s.distance,s.distanceKm,s.distanceFromOriginKm);
-function upcoming(){
-  const loc=data.currentLocation||{},here=num(loc.distanceFromOriginKm)??0;
-  return (data.route||[]).filter((s,i)=>i>0&&s.isHalt!==false&&(dist(s)==null||dist(s)>=here-0.5)&&!s.actualDeparture&&!/depart|arriv|pass/i.test(s.status||''));
+const lat=s=>num(s.lat,s.latitude,s.coordinates?.lat,s.location?.lat,KNOWN[s.stationCode]?.[0]);
+const lng=s=>num(s.lng,s.lon,s.longitude,s.coordinates?.lng,s.location?.lng,KNOWN[s.stationCode]?.[1]);
+const dist=s=>num(s.distance,s.distanceKm,s.distanceFromOriginKm)??0;
+const halts=d=>(d.route||[]).filter(s=>s.isHalt!==false);
+const notStarted=d=>!d.currentLocation||(/not.?start|upcoming|schedul|yet/i.test(d.status||'')&&!d.isLive);
+const here=d=>notStarted(d)?0:(num(d.currentLocation?.distanceFromOriginKm)??0);
+const delayOf=d=>notStarted(d)?0:(num(d.currentLocation?.delayMinutes,d.delayMinutes)??0);
+const atStn=(d,s)=>d.currentLocation?.stationCode===s.stationCode&&/at-station|arriv/i.test(d.currentLocation?.status||'');
+const passed=(d,s)=>!atStn(d,s)&&(!!s.actualDeparture||/depart|pass/i.test(s.status||'')||(!notStarted(d)&&here(d)>dist(s)+0.5));
+function target(d){
+  const hs=halts(d).slice(1);
+  if(stopCode){const s=hs.find(x=>x.stationCode===stopCode);if(s)return s}
+  if(me){let best=null,bd=1e9;for(const s of hs){const a=lat(s),b=lng(s);if(a==null||b==null)continue;const k=km(me.lat,me.lng,a,b);if(k<bd){bd=k;best=s}}if(best&&bd<NEAR_KM)return best}
+  return hs.find(s=>s.stationCode==='VSKP')||hs[hs.length-1];
 }
-function chooseStop(list){
-  if(stopCode){const s=list.find(x=>x.stationCode===stopCode);if(s)return s}
-  if(me){let best=null,bd=1e9;for(const s of list){const a=lat(s),b=lng(s);if(a==null||b==null)continue;const d=km(me.lat,me.lng,a,b);if(d<bd){bd=d;best=s}}if(best&&bd<60)return best}
-  return list.find(s=>s.stationCode==='VSKP')||list[list.length-1];
+const eta=(d,s)=>{const t=(halts(d)[0]===s?stopTime(s,'dep'):null)||stopTime(s,'arr')||stopTime(s,'dep');return t?add(t,delayOf(d)):null};
+
+/* ---------- track ---------- */
+const TRAIN=`<svg viewBox="0 0 28 44" aria-hidden="true"><rect x="3" y="2" width="22" height="38" rx="9" fill="currentColor"/><rect x="7" y="7" width="14" height="9" rx="2" fill="#f5c400"/><circle cx="9" cy="33" r="2.4" fill="#f5c400"/><circle cx="19" cy="33" r="2.4" fill="#f5c400"/><rect x="7" y="20" width="14" height="3" rx="1" fill="#f5c400" opacity=".6"/></svg>`;
+function track(d,s,held){
+  const hs=halts(d),h=here(d),ns=notStarted(d);
+  let lastPassed=-1;hs.forEach((x,i)=>{if(i===0?!ns:passed(d,x)||atStn(d,x))lastPassed=i});
+  const ti=hs.indexOf(s);
+  const from=Math.max(0,Math.min(lastPassed,ti));
+  let list=hs.slice(from,Math.max(ti,from)+1).map(x=>({s:x}));
+  if(list.length>7)list=[...list.slice(0,3),{more:list.length-5},...list.slice(-2)];
+  if(held)list.splice(list.length-1,0,{sig:true});
+  if(ti<hs.length-1)list.push({s:hs[ti+1],after:true});
+  const row=x=>{
+    if(x.more)return`<div class="stop more"><i></i><span>${x.more} more stops</span></div>`;
+    if(x.sig)return`<div class="stop sig" data-sig><i></i><span>Outer signal · waiting for a platform</span></div>`;
+    const st=x.s,p=passed(d,st)||(hs.indexOf(st)===0&&!ns),t=st.actualDeparture?new Date(st.actualDeparture):eta(d,st);
+    const cls=['stop',p?'past':'',st===s?'me':''].join(' ');
+    return`<div class="${cls}" data-code="${esc(st.stationCode)}" data-km="${dist(st)}"><i></i><span class="n">${esc(st.stationName||st.stationCode)}<small>${st===s?'Your station · ':''}${esc(st.stationCode)}${st.platform?` · PF ${esc(st.platform)}`:''}</small></span><span class="t">${t?fmt(t):''}<small>${p?'departed':st===s?'expected':''}</small></span></div>`;
+  };
+  const loc=d.currentLocation||{};
+  const label=ns?'Not started':held?'Stopped':atStn(d,s)?'Arrived':`${Math.round(num(loc.speedKmh)??0)} km/h`;
+  $('trk').innerHTML=list.map(row).join('')+`<div class="train ${held?'hold':ns?'':'go'}" id="tr" style="color:${held?'var(--red)':'var(--ink)'}">${TRAIN}<span class="tag">${esc(label)}</span></div>`;
+  // place the train between the two stops it is between
+  const rows=[...$('trk').querySelectorAll('.stop[data-km]')];
+  const tr=$('tr'),c=r=>r.offsetTop+r.offsetHeight/2;
+  let top=rows.length?c(rows[0]):20;
+  if(held){const sg=$('trk').querySelector('[data-sig]');if(sg)top=c(sg)}
+  else{for(let i=0;i<rows.length-1;i++){const a=+rows[i].dataset.km,b=+rows[i+1].dataset.km;if(h>=a&&h<=b){top=c(rows[i])+(c(rows[i+1])-c(rows[i]))*((h-a)/Math.max(.1,b-a));break}if(h>b)top=c(rows[i+1])}}
+  if(lastTop!=null){tr.style.transition='none';tr.style.top=lastTop+'px';tr.offsetHeight;tr.style.transition=''}
+  requestAnimationFrame(()=>{tr.style.top=top+'px';lastTop=top});
 }
 
 /* ---------- render ---------- */
 function render(){
-  const list=upcoming();
-  if(!list.length){$('res').classList.remove('on');msg(`${cur} has already passed all its stops today.`);return}
-  const s=chooseStop(list),loc=data.currentLocation||{},now=new Date();
-  $('stSel').innerHTML=list.map(x=>`<option value="${x.stationCode}"${x===s?' selected':''}>${(x.stationName||x.stationCode).replace(/</g,'')} (${x.stationCode})</option>`).join('');
-  const sched=stopTime(s,data.startDate,'arr')||stopTime(s,data.startDate,'dep');
-  const delay=num(loc.delayMinutes,data.delayMinutes)??0;
-  const official=sched?add(sched,delay):null;
-  const kmAway=Math.max(0,(dist(s)??0)-(num(loc.distanceFromOriginKm)??0));
-  const speed=num(loc.speedKmh);
-  const atStop=loc.stationCode===s.stationCode&&/at-station|arriv/i.test(loc.status||'');
-  const held=!atStop&&kmAway>0&&kmAway<6&&speed!=null&&speed<3;
-  const hk=`pt-held-${cur}-${data.startDate}-${s.stationCode}`;
+  const d=data,s=target(d),loc=d.currentLocation||{},now=new Date(),ns=notStarted(d);
+  $('stSel').innerHTML=halts(d).slice(1).map(x=>`<option value="${esc(x.stationCode)}"${x===s?' selected':''}>${esc(x.stationName||x.stationCode)} (${esc(x.stationCode)})</option>`).join('');
+  const name=d.trainName||d.train?.name||'',sn=s.stationName||s.stationCode,delay=delayOf(d);
+  const official=eta(d,s);
+  const kmAway=Math.max(0,dist(s)-here(d)),speed=num(loc.speedKmh);
+  const at=atStn(d,s),gone=passed(d,s);
+  const held=!ns&&!at&&!gone&&kmAway>0&&kmAway<6&&speed!=null&&speed<3;
+  const hk=`pt-held-${cur}-${d.startDate}-${s.stationCode}`;
   if(held&&!ls.get(hk))ls.set(hk,String(Date.now()));
   const heldFor=held?Math.round((Date.now()-Number(ls.get(hk)))/60000):0;
   const usual=official?HOLD[official.getHours()]:12;
   let platform,holdLeft;
-  if(atStop){platform=now;holdLeft=0}
+  if(at){platform=now;holdLeft=0}
   else if(held){holdLeft=Math.max(3,usual-heldFor);platform=add(now,holdLeft+Math.max(2,kmAway/20*60))}
   else{holdLeft=usual;platform=add(official||now,usual)}
-  const tv=me&&lat(s)!=null?Math.max(4,Math.round(km(me.lat,me.lng,lat(s),lng(s))*1.35/22*60)):(manualTravel??20);
+  const near=me&&lat(s)!=null?km(me.lat,me.lng,lat(s),lng(s)):null;
+  const tv=near!=null?Math.max(4,Math.round(near*1.35/22*60)):(manualTravel??20);
+  const far=near!=null&&near>NEAR_KM;
   const lv=add(platform,-(tv+PARK)),left=Math.round((lv-now)/60000);
-  const name=data.trainName||data.train?.name||'',sn=s.stationName||s.stationCode;
-  $('tn').textContent=`${cur} ${name}`.trim()+' · leave home at';
-  $('lv').textContent=atStop?'Now':fmt(lv);
-  $('cd').textContent=atStop?'Train is at the platform':left>1?`in ${left} minutes`:left>=-1?'Leave now':`Leave now, you're ${-left} min behind`;
+  const started=d.startDate?` · started ${dayName(d.startDate)}`:'';
+  $('nextRun').hidden=!gone;
+  $('rows').hidden=gone;
+  if(gone){
+    const dep=s.actualDeparture?new Date(s.actualDeparture):official;
+    $('tn').textContent=`${cur} ${name}${started}`;
+    $('lv').textContent=dep?fmt(dep):'Gone';
+    $('cd').textContent=`Already left ${sn}. Pick the next run, or a later station.`;
+  }else{
+    $('tn').textContent=`${cur} ${name}${started} · leave home at`.replace(/\s+/g,' ');
+    $('lv').textContent=at?'Now':fmt(lv);
+    $('cd').textContent=at?`Train is at ${sn}`:far?`${sn} is ${Math.round(near)} km from you, so pick your station below`:left>1?(left>180?`in ${Math.floor(left/60)} h ${left%60} min`:`in ${left} minutes`):left>=-1?'Leave now':`Leave now, you're ${-left} min behind`;
+  }
   $('dot').className='dot'+(held?' hold':'');
-  const near=loc.stationName||loc.stationCode||'its route';
-  $('st').textContent=atStop?`At ${sn} now`:held?`Stopped ${kmAway.toFixed(1)} km outside ${sn}, likely at the outer signal (${heldFor} min so far)`:
-    `Near ${near} · ${Math.round(kmAway)} km to ${sn}${speed!=null?` · ${Math.round(speed)} km/h`:''}`;
-  const lu=data.lastUpdatedAt?new Date(data.lastUpdatedAt):null;
-  $('upd').textContent=lu&&!isNaN(lu)?`Live data from ${Math.max(0,Math.round((now-lu)/60000))} min ago`:'Live data';
-  if(quota!=null)$('upd').textContent+=` · ${quota} lookups left this month`;
+  $('st').textContent=ns?`Not started yet. Leaves ${d.train?.source?.name||'its first station'} at ${stopTime(halts(d)[0]||{},'dep')?fmt(stopTime(halts(d)[0],'dep')):'—'}`:
+    at?`At ${sn} now`:held?`Stopped ${kmAway.toFixed(1)} km before ${sn}, likely at the outer signal (${heldFor} min so far)`:
+    gone?`Now near ${loc.stationName||loc.stationCode||'—'}, past ${sn}`:
+    `Near ${loc.stationName||loc.stationCode||'—'} · ${Math.round(kmAway)} km to ${sn}`;
+  const lu=d.lastUpdatedAt?new Date(d.lastUpdatedAt):null;
+  $('upd').textContent=(lu&&!isNaN(lu)?`Live data from ${Math.max(0,Math.round((now-lu)/60000))} min ago`:'Live data')+(delay>0?` · running ${delay} min late`:'')+(quota!=null?` · ${quota} lookups left this month`:'');
   $('pf').textContent='~'+fmt(platform);
   $('of').textContent=official?`${fmt(official)}${delay>0?` (${delay} min late)`:''}`:'—';
-  $('ho').textContent=atStop?'—':held?`${holdLeft} min left`:`+${usual} min`;
+  $('ho').textContent=at?'—':held?`${holdLeft} min left`:`+${usual} min`;
   $('tt').textContent=`${tv} min + ${PARK} min park`;
-  const text=`Train ${cur}${name?' '+name:''} should reach ${sn} platform around ${fmt(platform)}${official?` (official ETA ${fmt(official)})`:''}. Leaving home at ${fmt(lv)}.`;
+  const text=gone?`Train ${cur} has already left ${sn}.`:`Train ${cur}${name?' '+name:''} should reach ${sn} platform around ${fmt(platform)}${official?` (official ETA ${fmt(official)})`:''}. Leaving home at ${fmt(lv)}.`;
   $('wa').href='https://wa.me/?text='+encodeURIComponent(text);
   $('res').classList.add('on');
+  track(d,s,held);
 }
-$('stSel').onchange=()=>{stopCode=$('stSel').value;ls.set('pt-stn',stopCode);render()};
+$('stSel').onchange=()=>{stopCode=$('stSel').value;lastTop=null;render()};
+$('nextRun').onclick=()=>{if(!data?.startDate)return;const [y,m,dd]=data.startDate.split('-').map(Number);dateSel=ymd(new Date(y,m-1,dd+1));chips();load()};
 
 async function load(){
   if(!cur)return;
   $('go').textContent='…';$('rf').textContent='Refreshing…';
-  try{data=await fetchLive(cur);msg('');render()}
-  catch(e){msg(e.message,true);if(!data)$('res').classList.remove('on')}
+  try{
+    let d=await fetchLive(cur,dateSel==='auto'?null:dateSel);
+    if(dateSel==='auto'&&!stopCode){
+      data=d;const s=target(d);
+      if(passed(d,s)&&d.startDate){
+        const [y,m,dd]=d.startDate.split('-').map(Number);
+        try{d=await fetchLive(cur,ymd(new Date(y,m-1,dd+1)))}catch(e){}
+      }
+    }
+    if(data&&data.startDate!==d.startDate)lastTop=null;
+    data=d;msg('');render();
+  }catch(e){msg(e.message,true);if(!data)$('res').classList.remove('on')}
   finally{$('go').textContent='Go';$('rf').textContent='Refresh'}
 }
 $('rf').onclick=load;
@@ -246,7 +343,7 @@ $('f').addEventListener('submit',ev=>{
   const v=$('no').value.replace(/\D/g,'');
   if(v.length!==5){$('no').focus();$('no').style.borderColor='var(--red)';return}
   $('no').style.borderColor='';
-  if(v!==cur){data=null;stopCode=null;ls.set('pt-stn','')}
+  if(v!==cur){data=null;stopCode=null;lastTop=null}
   cur=v;ls.set('pt-no',v);load();
   clearInterval(timer);timer=setInterval(()=>{if(document.visibilityState==='visible')load()},REFRESH);
 });
