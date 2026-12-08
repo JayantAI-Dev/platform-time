@@ -1,0 +1,14 @@
+{
+  "name": "Platform Time",
+  "short_name": "Platform Time",
+  "description": "Know when to leave for the station so you reach as the train pulls in.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f7f6f1",
+  "theme_color": "#f5c400",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}

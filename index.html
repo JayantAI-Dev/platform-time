@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Platform Time</title>
+<meta name="claude:search" content="A simple train pickup helper: type a train number and it tells you when to leave home so you reach the station as the train actually pulls into the platform, including the usual wait at the outer signal. It uses your location for travel time and lets you share the estimate on WhatsApp. One clean card with a big leave-at time on a yellow railway-board style panel.">
+<meta name="theme-color" content="#f5c400">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, one job, used while putting shoes on
+   IDEA: the yellow Indian Railways station board
+   PICTURE: one big "leave at" time on a yellow board
+   COLOUR and TYPE: white/near-black ground, board yellow, black ink; Archivo
+   LAYOUT: single narrow column — input, result, share */
+:root{color-scheme:light dark;--bg:light-dark(#f7f6f1,#121210);--card:light-dark(#fff,#1d1d1a);--ink:light-dark(#141412,#f2f0e8);--mute:light-dark(#6b6a62,#a3a197);--line:light-dark(#e6e4da,#2f2e29);--y:#f5c400}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif}
+main{max-width:460px;margin:0 auto;padding:28px 16px 48px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<style>
+h1{font-size:32px;font-weight:800;line-height:1.05;margin:0 0 4px}
+.sub{color:var(--mute);margin:0 0 22px}
+form{display:flex;gap:8px}
+input{flex:1;font:inherit;font-size:22px;font-weight:700;letter-spacing:.06em;padding:12px 14px;border-radius:12px;border:2px solid var(--line);background:var(--card);color:var(--ink);min-height:56px;width:100%}
+input:focus{outline:none;border-color:var(--ink)}
+button,.btn{font:inherit;font-weight:700;font-size:16px;min-height:56px;padding:0 20px;border-radius:12px;border:0;background:var(--ink);color:var(--bg);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+button:focus-visible,.btn:focus-visible,select:focus-visible{outline:3px solid var(--y);outline-offset:2px}
+.loc{display:flex;align-items:center;gap:8px;margin:12px 2px 0;font-size:14px;color:var(--mute);flex-wrap:wrap}
+.loc select{font:inherit;font-size:16px;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);min-height:40px}
+</style>
+<h1>When should I leave?</h1>
+<p class="sub">Enter the train number. We'll tell you when to leave so you get there as it reaches the platform.</p>
+<form id="f" autocomplete="off">
+  <input id="no" inputmode="numeric" pattern="[0-9]*" maxlength="5" placeholder="Train no. e.g. 12728" aria-label="Train number">
+  <button type="submit">Go</button>
+</form>
+<div class="loc" id="loc">📍 <span id="locT">Finding your location…</span></div>
+
+<style>
+.res{margin-top:22px;display:none}
+.res.on{display:block}
+.board{background:var(--y);color:#141412;border-radius:18px;padding:22px 22px 20px;border-bottom:6px solid #141412}
+.board .k{font-weight:600;font-size:15px}
+.board .big{font-size:clamp(56px,17vw,76px);font-weight:800;line-height:1;margin:6px 0 8px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.board .cd{font-weight:800;font-size:18px}
+.rows{background:var(--card);border:1px solid var(--line);border-radius:14px;margin-top:12px}
+.r{display:flex;justify-content:space-between;gap:12px;padding:13px 16px;border-bottom:1px solid var(--line)}
+.r:last-child{border-bottom:0}
+.r span{color:var(--mute)}
+.r b{white-space:nowrap;font-variant-numeric:tabular-nums;text-align:right}
+.r b.red{color:#d7261e}
+.share{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:12px}
+.wa{background:#1f8a4c;color:#fff}
+.ghost{background:transparent;color:var(--ink);border:2px solid var(--ink)}
+details{margin-top:18px;font-size:14px;color:var(--mute)}
+summary{cursor:pointer;min-height:32px}
+.note{font-size:13px;color:var(--mute);margin-top:16px}
+</style>
+<section class="res" id="res" aria-live="polite">
+  <div class="board">
+    <div class="k" id="tn"></div>
+    <div class="big" id="lv"></div>
+    <div class="cd" id="cd"></div>
+  </div>
+  <div class="rows">
+    <div class="r"><span>Reaches platform</span><b id="pf"></b></div>
+    <div class="r"><span>Official app says</span><b id="of"></b></div>
+    <div class="r"><span>Wait at outer signal</span><b id="ho" class="red"></b></div>
+    <div class="r"><span>Your travel time</span><b id="tt"></b></div>
+  </div>
+  <div class="share">
+    <a class="btn wa" id="wa" href="#" target="_blank" rel="noopener">Share on WhatsApp</a>
+    <button class="ghost" id="cp" type="button">Copy</button>
+  </div>
+  <details><summary>How is this worked out?</summary>
+    <p>Most apps assume the train goes straight to the platform. At Visakhapatnam, trains often wait at the outer signal for a free platform, more in the evening. We add that usual wait to the official arrival time. Then we take away your travel time plus 5 minutes to park and walk.</p>
+  </details>
+  <p class="note">Demo: train positions and waits are sample numbers. The real version would use live train data. Updates every minute.</p>
+</section>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const STN={lat:17.7216,lng:83.2895,name:'Visakhapatnam'};
+const AREAS=[['Dwaraka Nagar',8],['Seethammadhara',14],['MVP Colony',18],['Gajuwaka',28],['Madhurawada',32],['Rushikonda',35],['Pendurthi',38]];
+const NAMES={'12728':'Godavari Express','12806':'Janmabhoomi Express','20834':'Vande Bharat Express','12740':'Garib Rath Express','18520':'LTT Express'};
+const HOLD=[9,9,9,12,12,12,18,18,18,11,11,11,8,8,8,14,14,14,23,23,23,16,16,16];
+const PARK=5;
+let travel=null,cur=null,est=null,timer=0;
+const fmt=d=>{let h=d.getHours(),m=d.getMinutes(),ap=h<12?'am':'pm';h=h%12||12;return h+':'+String(m).padStart(2,'0')+' '+ap};
+const add=(d,min)=>new Date(d.getTime()+min*60000);
+const hash=s=>[...s].reduce((a,c)=>(a*31+c.charCodeAt(0))%9973,7);
+
+function setManual(msg){
+  $('loc').innerHTML='';
+  const t=document.createElement('span');t.textContent=msg+' Your area:';
+  const s=document.createElement('select');s.setAttribute('aria-label','Your area');
+  s.innerHTML=AREAS.map((a,i)=>`<option value="${i}">${a[0]}</option>`).join('');
+  let saved=null;try{saved=localStorage.getItem('pt-area')}catch(e){}
+  if(saved!=null&&AREAS[saved])s.value=saved;
+  const pick=()=>{travel=AREAS[s.value][1];try{localStorage.setItem('pt-area',s.value)}catch(e){};if(cur)show()};
+  s.onchange=pick;$('loc').append('📍 ',t,s);pick();
+}
+function km(a,b,c,d){const R=6371,r=x=>x*Math.PI/180,dl=r(c-a),dg=r(d-b);const h=Math.sin(dl/2)**2+Math.cos(r(a))*Math.cos(r(c))*Math.sin(dg/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+try{
+  navigator.geolocation.getCurrentPosition(p=>{
+    const d=km(p.coords.latitude,p.coords.longitude,STN.lat,STN.lng)*1.35;
+    travel=Math.max(4,Math.round(d/22*60));
+    $('locT').textContent=`${d.toFixed(1)} km from ${STN.name} station · about ${travel} min drive`;
+    if(cur)show();
+  },()=>setManual("Couldn't get your location."),{timeout:6000,maximumAge:300000});
+}catch(e){setManual("Couldn't get your location.")}
+setTimeout(()=>{if(travel==null)setManual("Couldn't get your location.")},7000);
+
+function estimate(no){
+  const now=new Date(),h=hash(no);
+  const off=10+h%31;                       // official app: minutes until arrival
+  const ofT=add(now,off);
+  const hold=HOLD[ofT.getHours()]+(h%5);   // usual outer-signal wait for that hour
+  return{now,ofT,hold,pfT:add(ofT,hold)};
+}
+function show(){
+  const e={...est,now:new Date()},tv=travel??20,lv=add(e.pfT,-(tv+PARK)),left=Math.round((lv-e.now)/60000);
+  const name=NAMES[cur]?` ${NAMES[cur]}`:'';
+  $('tn').textContent=`${cur}${name} · leave home at`;
+  $('lv').textContent=fmt(lv);
+  $('cd').textContent=left>1?`in ${left} minutes`:left>=-1?'Leave now':`Leave now, you're ${-left} min behind`;
+  $('pf').textContent='~'+fmt(e.pfT);
+  $('of').textContent=fmt(e.ofT);
+  $('ho').textContent=`+${e.hold} min`;
+  $('tt').textContent=`${tv} min + ${PARK} min park`;
+  const msg=`Train ${cur}${name} should reach ${STN.name} platform around ${fmt(e.pfT)}. The official app says ${fmt(e.ofT)} but it usually waits about ${e.hold} min at the outer signal. Leaving home at ${fmt(lv)}.`;
+  $('wa').href='https://wa.me/?text='+encodeURIComponent(msg);
+  $('cp').onclick=async()=>{try{await navigator.clipboard.writeText(msg);$('cp').textContent='Copied ✓'}catch(err){$('cp').textContent='Copy failed'}setTimeout(()=>$('cp').textContent='Copy',1800)};
+  $('res').classList.add('on');
+}
+$('f').addEventListener('submit',ev=>{
+  ev.preventDefault();
+  const v=$('no').value.replace(/\D/g,'');
+  if(v.length!==5){$('no').focus();$('no').style.borderColor='#d7261e';return}
+  $('no').style.borderColor='';cur=v;est=estimate(v);
+  try{localStorage.setItem('pt-no',v)}catch(e){}
+  show();clearInterval(timer);timer=setInterval(show,60000);
+});
+try{const s=localStorage.getItem('pt-no');if(s)$('no').value=s}catch(e){}
+if('serviceWorker' in navigator&&location.protocol==='https:'&&!/claude/.test(location.hostname)){navigator.serviceWorker.register('sw.js').catch(()=>{})}
+}
+</script>
+</body>
+</html>
