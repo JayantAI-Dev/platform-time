@@ -79,7 +79,10 @@ select{font:inherit;font-size:16px;padding:6px 8px;border-radius:8px;border:1px 
 .res{margin-top:22px;display:none}
 .res.on{display:block}
 .board{background:var(--y);color:#141412;border-radius:18px;padding:22px 22px 20px;border-bottom:6px solid #141412}
-.board .k{font-weight:600;font-size:15px}
+.board .k{font-weight:800;font-size:20px}
+.board .tr{font-size:14px;font-weight:600;opacity:.8;margin-bottom:10px}
+.board .now{display:flex;gap:8px;align-items:center;margin-top:14px;padding-top:12px;border-top:2px solid rgba(20,20,18,.18);font-weight:700;font-size:16px}
+.board .now span{font-weight:400}
 .board .big{font-size:clamp(52px,16vw,76px);font-weight:800;line-height:1;margin:6px 0 8px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .board .cd{font-weight:800;font-size:18px}
 .board button{margin-top:12px;min-height:48px;background:#141412;color:#f5c400}
@@ -123,15 +126,18 @@ summary{cursor:pointer;min-height:32px}
 </style>
 <section class="res" id="res" aria-live="polite">
   <div class="board">
+    <div class="tr" id="tr2"></div>
     <div class="k" id="tn"></div>
     <div class="big" id="lv"></div>
     <div class="cd" id="cd"></div>
+    <div class="now"><span>🚆 Train is now at</span><b id="nowAt"></b></div>
     <button type="button" id="nextRun" hidden>Check the next run</button>
   </div>
   <div class="live"><span class="dot" id="dot"></span><span><span id="st"></span><span class="upd" id="upd"></span></span></div>
   <div class="trk" id="trk"></div>
   <div class="stn">Picking up at <select id="stSel" aria-label="Station"></select></div>
   <div class="rows" id="rows">
+    <div class="r"><span>Leave home at</span><b id="lv2"></b></div>
     <div class="r"><span>Reaches platform</span><b id="pf"></b></div>
     <div class="r"><span>Official arrival (with delay)</span><b id="of"></b></div>
     <div class="r"><span>Usual wait at outer signal</span><b id="ho" class="red"></b></div>
@@ -320,11 +326,11 @@ function render(){
   $('rows').hidden=gone;
   if(gone){
     const dep=real(s)&&s.actualDeparture?new Date(s.actualDeparture):official;
-    $('tn').textContent=`${cur} ${name}${started}`;
+    $('tr2').textContent=`${cur} ${name}${started}`;$('tn').textContent='Already left your station';
     $('lv').textContent=dep?fmt(dep):'Gone';
     $('cd').textContent=`Already left ${sn}. Pick the next run, or a later station.`;
   }else{
-    $('tn').textContent=`${cur} ${name}${started} · leave home at`.replace(/\s+/g,' ');
+    $('tr2').textContent=`${cur} ${name}${started}`;$('tn').textContent=at?'Train is at the platform':'Leave home at';
     $('lv').textContent=at?'Now':fmt(lv);
     $('cd').textContent=at?`Train is at ${sn}`:far?`${sn} is ${Math.round(near)} km from you, so pick your station below`:left>1?(left>180?`in ${Math.floor(left/60)} h ${left%60} min`:`in ${left} minutes`):left>=-1?'Leave now':`Leave now, you're ${-left} min behind`;
   }
@@ -336,6 +342,9 @@ function render(){
   const lu=d.lastUpdatedAt?new Date(d.lastUpdatedAt):null;
   $('upd').textContent=(lu&&!isNaN(lu)?`Live data from ${Math.max(0,Math.round((now-lu)/60000))} min ago`:'Live data')+(delay>2?` · running ${delay} min late`:' · on time')+(quota!=null?` · ${quota} lookups left this month`:'');
   $('pf').textContent='~'+fmt(platform);
+  $('lv2').textContent=at||gone?'—':fmt(lv);
+  const ln=ns?(d.train?.source?.name||'first station')+' (not started)':(loc.stationName||loc.stationCode||'—');
+  $('nowAt').textContent=ns?ln:`${ln}${!at&&!gone&&kmAway>0?` · ${Math.round(kmAway)} km from ${sn}`:''}`;
   $('of').textContent=official?`${fmt(official)}${delay>0?` (${delay} min late)`:''}`:'—';
   $('ho').textContent=at?'—':held?`${holdLeft} min left`:`+${usual} min`;
   $('tt').textContent=`${tv} min + ${PARK} min park`;
